@@ -1,0 +1,250 @@
+{% extends "admin/base.html" %}
+{% load i18n %}
+
+{% block title %}
+    {{ website.name }} | {{ site_title|default:"Monivo - Monitor Everything" }}
+{% endblock %}
+
+{% block branding %}
+    {% include "unfold/helpers/site_branding.html" %}
+{% endblock %}
+
+{% block content %}
+<div class="dm-dashboard">
+    <!-- Website Header -->
+    <div class="dm-header">
+        <div>
+            <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                <h1 class="dm-title">{{ website.name }}</h1>
+                <span class="dm-badge dm-badge-neutral">{{ website.get_environment_display }}</span>
+                {% if website.current_status == "online" %}
+                    <span class="dm-badge dm-badge-success"><span class="dm-dot dm-dot-success"></span>Online</span>
+                {% elif website.current_status == "degraded" %}
+                    <span class="dm-badge dm-badge-warning"><span class="dm-dot dm-dot-warning"></span>Degraded</span>
+                {% elif website.current_status == "offline" %}
+                    <span class="dm-badge dm-badge-danger"><span class="dm-dot dm-dot-danger"></span>Offline</span>
+                {% else %}
+                    <span class="dm-badge dm-badge-neutral">Unknown</span>
+                {% endif %}
+            </div>
+            <p class="dm-subtitle">{{ website.url }}{% if website.description %} &middot; {{ website.description }}{% endif %}</p>
+        </div>
+
+        <div class="dm-btn-group">
+            <a href="?hours=6" class="dm-btn {% if range_hours == 6 %}dm-btn-active{% endif %}">6h</a>
+            <a href="?hours=24" class="dm-btn {% if range_hours == 24 %}dm-btn-active{% endif %}">24h</a>
+            <a href="?hours=72" class="dm-btn {% if range_hours == 72 %}dm-btn-active{% endif %}">72h</a>
+            <a href="?hours=168" class="dm-btn {% if range_hours == 168 %}dm-btn-active{% endif %}">7d</a>
+            {% if perms.websites.change_website %}
+            <a href="{% url 'admin:websites_website_change' website.pk %}" class="dm-btn">Edit</a>
+            <form method="post" action="{% url 'website_run_check' website.pk %}" style="display:inline;">
+                {% csrf_token %}
+                <button type="submit" class="dm-btn dm-btn-primary">Run Check Now</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- KPI Strip -->
+    <div class="dm-kpi-grid">
+        <div class="dm-card">
+            <div class="dm-kpi-top">
+                <span class="dm-kpi-label">Uptime ({{ range_hours }}h)</span>
+                <span class="material-symbols-outlined dm-kpi-icon">check_circle</span>
+            </div>
+            <div class="dm-kpi-row">
+                <span class="dm-kpi-value">{% if uptime_pct is not None %}{{ uptime_pct }}%{% else %}&mdash;{% endif %}</span>
+            </div>
+            <p class="dm-kpi-meta">From <strong>{{ total_checks }}</strong> checks in window</p>
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-kpi-top">
+                <span class="dm-kpi-label">Avg Response Time</span>
+                <span class="material-symbols-outlined dm-kpi-icon">speed</span>
+            </div>
+            <div class="dm-kpi-row">
+                <span class="dm-kpi-value">{% if avg_response_ms is not None %}{{ avg_response_ms }} ms{% else %}&mdash;{% endif %}</span>
+            </div>
+            <p class="dm-kpi-meta">
+                Last: <strong>{% if website.last_response_time_ms is not None %}{{ website.last_response_time_ms }} ms{% else %}&mdash;{% endif %}</strong>
+                &middot; HTTP <strong>{{ website.last_http_status|default:"—" }}</strong>
+            </p>
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-kpi-top">
+                <span class="dm-kpi-label">SSL Certificate</span>
+                <span class="material-symbols-outlined dm-kpi-icon">lock</span>
+            </div>
+            <div class="dm-kpi-row">
+                <span class="dm-kpi-value">
+                    {% if website.ssl_days_remaining is not None %}{{ website.ssl_days_remaining }}d{% else %}N/A{% endif %}
+                </span>
+                {% if website.ssl_status == "valid" %}
+                    <span class="dm-badge dm-badge-success">Valid</span>
+                {% elif website.ssl_status == "expiring" %}
+                    <span class="dm-badge dm-badge-warning">Expiring</span>
+                {% elif website.ssl_status == "expired" %}
+                    <span class="dm-badge dm-badge-danger">Expired</span>
+                {% else %}
+                    <span class="dm-badge dm-badge-neutral">Unavailable</span>
+                {% endif %}
+            </div>
+            <p class="dm-kpi-meta">
+                {% if website.ssl_expires_at %}Expires {{ website.ssl_expires_at|date:"d M Y" }}{% else %}No TLS cert inspected{% endif %}
+            </p>
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-kpi-top">
+                <span class="dm-kpi-label">Schedule &amp; Target</span>
+                <span class="material-symbols-outlined dm-kpi-icon">schedule</span>
+            </div>
+            <div class="dm-kpi-row">
+                <span class="dm-kpi-value">{{ website.monitoring_interval }}m</span>
+                <span class="dm-badge dm-badge-neutral">HTTP {{ website.expected_http_status }}</span>
+            </div>
+            <p class="dm-kpi-meta">
+                Timeout {{ website.timeout_seconds }}s &middot;
+                Last OK: {% if website.last_successful_check_at %}{{ website.last_successful_check_at|date:"d M H:i" }}{% else %}Never{% endif %}
+            </p>
+        </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="dm-two-col">
+        <div class="dm-card">
+            <div class="dm-card-header">
+                <div>
+                    <h2 class="dm-card-title">Response Time History</h2>
+                    <p class="dm-card-desc">Latency (ms) across recent checks in selected window.</p>
+                </div>
+            </div>
+            {% if total_checks > 0 %}
+                <div class="dm-chart-box"><canvas id="dmWebsiteResponseChart"></canvas></div>
+            {% else %}
+                <div class="dm-empty">
+                    <p class="dm-empty-title">No checks in this timeframe</p>
+                    <p class="dm-empty-desc">Click <strong>Run Check Now</strong> to collect live telemetry.</p>
+                </div>
+            {% endif %}
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-card-header">
+                <div>
+                    <h2 class="dm-card-title">Availability Timeline</h2>
+                    <p class="dm-card-desc">Green bars indicate successful responses; red bars indicate failures.</p>
+                </div>
+            </div>
+            {% if total_checks > 0 %}
+                <div class="dm-chart-box"><canvas id="dmWebsiteUptimeChart"></canvas></div>
+            {% else %}
+                <div class="dm-empty">
+                    <p class="dm-empty-title">No availability data yet</p>
+                    <p class="dm-empty-desc">Historical uptime samples appear here after checks run.</p>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Check History & Related Incidents -->
+    <div class="dm-main-grid">
+        <div class="dm-card">
+            <div class="dm-card-header">
+                <div>
+                    <h2 class="dm-card-title">Recent Check History</h2>
+                    <p class="dm-card-desc">Latest 50 monitoring checks for {{ website.name }}.</p>
+                </div>
+            </div>
+            {% if recent_checks %}
+                <div class="dm-table-wrap">
+                    <table class="dm-table">
+                        <thead>
+                            <tr>
+                                <th>Timestamp</th>
+                                <th>Result</th>
+                                <th>HTTP</th>
+                                <th>Latency</th>
+                                <th>Message</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for chk in recent_checks %}
+                            <tr>
+                                <td class="dm-cell-mono">{{ chk.checked_at|date:"d M Y H:i:s" }}</td>
+                                <td>
+                                    {% if chk.result == "up" %}
+                                        <span class="dm-badge dm-badge-success">Online</span>
+                                    {% elif chk.result == "degraded" %}
+                                        <span class="dm-badge dm-badge-warning">Degraded</span>
+                                    {% else %}
+                                        <span class="dm-badge dm-badge-danger">{{ chk.get_result_display }}</span>
+                                    {% endif %}
+                                </td>
+                                <td class="dm-cell-mono">{{ chk.http_status_code|default:"—" }}</td>
+                                <td class="dm-cell-mono">{% if chk.response_time_ms is not None %}{{ chk.response_time_ms }} ms{% else %}&mdash;{% endif %}</td>
+                                <td>{{ chk.error_message|default:"—"|truncatechars:90 }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="dm-empty">
+                    <p class="dm-empty-title">No check history recorded yet</p>
+                </div>
+            {% endif %}
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-card-header">
+                <div>
+                    <h2 class="dm-card-title">Related Incidents</h2>
+                    <p class="dm-card-desc">Recent incidents linked to this website.</p>
+                </div>
+            </div>
+            {% if related_incidents %}
+                <div class="dm-table-wrap">
+                    <table class="dm-table">
+                        <thead>
+                            <tr>
+                                <th>Title</th>
+                                <th>Status</th>
+                                <th>Started</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for inc in related_incidents %}
+                            <tr>
+                                <td>
+                                    <div class="dm-cell-strong">{{ inc.title }}</div>
+                                    <div class="dm-cell-mono">&times;{{ inc.occurrence_count }}</div>
+                                </td>
+                                <td>
+                                    {% if inc.status == "open" %}
+                                        <span class="dm-badge dm-badge-danger">Open</span>
+                                    {% elif inc.status == "acknowledged" %}
+                                        <span class="dm-badge dm-badge-warning">Ack</span>
+                                    {% else %}
+                                        <span class="dm-badge dm-badge-success">Resolved</span>
+                                    {% endif %}
+                                </td>
+                                <td class="dm-cell-mono">{{ inc.started_at|date:"d M H:i" }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="dm-empty">
+                    <p class="dm-empty-title">No incidents for this site</p>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<script id="dm-website-chart-data" type="application/json">{{ chart_data_json|safe }}</script>
+{% endblock %}

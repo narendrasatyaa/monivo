@@ -1,0 +1,149 @@
+{% extends "admin/base.html" %}
+{% load i18n %}
+
+{% block title %}
+    {{ server.name }} | {{ site_title|default:"Monivo - Monitor Everything" }}
+{% endblock %}
+
+{% block branding %}
+    {% include "unfold/helpers/site_branding.html" %}
+{% endblock %}
+
+{% block content %}
+<div class="dm-dashboard">
+    <div class="dm-header">
+        <div>
+            <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                <h1 class="dm-title">{{ server.name }}</h1>
+                <span class="dm-badge dm-badge-neutral">{{ server.get_environment_display }}</span>
+                {% if latest_uptime %}
+                    <span class="dm-badge dm-badge-success">Uptime {{ latest_uptime }}</span>
+                {% else %}
+                    <span class="dm-badge dm-badge-neutral">Uptime Unavailable</span>
+                {% endif %}
+            </div>
+            <p class="dm-subtitle">{{ server.hostname|default:"Hostname unavailable" }} &middot; {{ server.os_info|default:"OS pending collection" }}</p>
+        </div>
+
+        <div class="dm-btn-group">
+            <a href="?hours=6" class="dm-btn {% if range_hours == 6 %}dm-btn-active{% endif %}">6h</a>
+            <a href="?hours=24" class="dm-btn {% if range_hours == 24 %}dm-btn-active{% endif %}">24h</a>
+            <a href="?hours=72" class="dm-btn {% if range_hours == 72 %}dm-btn-active{% endif %}">72h</a>
+            <a href="?hours=168" class="dm-btn {% if range_hours == 168 %}dm-btn-active{% endif %}">7d</a>
+            {% if perms.servers.change_server %}
+            <form method="post" action="{% url 'server_collect_now' server.pk %}" style="display:inline;">
+                {% csrf_token %}
+                <button type="submit" class="dm-btn dm-btn-primary">Collect Now</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Latest Server KPIs -->
+    <div class="dm-kpi-grid">
+        <div class="dm-card">
+            <div class="dm-kpi-top">
+                <span class="dm-kpi-label">Disk Usage</span>
+                <span class="material-symbols-outlined dm-kpi-icon">hard_drive</span>
+            </div>
+            {% if latest_metric and latest_metric.disk_usage_percent is not None %}
+                <div class="dm-kpi-row"><span class="dm-kpi-value">{{ latest_metric.disk_usage_percent }}%</span></div>
+                <p class="dm-kpi-meta">{{ latest_metric.disk_used_gb }} / {{ latest_metric.disk_total_gb }} GB ({{ latest_metric.disk_available_gb }} GB free)</p>
+            {% else %}
+                <div class="dm-kpi-row"><span class="dm-badge dm-badge-neutral">Unavailable</span></div>
+            {% endif %}
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-kpi-top">
+                <span class="dm-kpi-label">Memory Usage</span>
+                <span class="material-symbols-outlined dm-kpi-icon">memory</span>
+            </div>
+            {% if latest_metric and latest_metric.memory_usage_percent is not None %}
+                <div class="dm-kpi-row"><span class="dm-kpi-value">{{ latest_metric.memory_usage_percent }}%</span></div>
+                <p class="dm-kpi-meta">{{ latest_metric.memory_used_mb }} / {{ latest_metric.memory_total_mb }} MB</p>
+            {% else %}
+                <div class="dm-kpi-row"><span class="dm-badge dm-badge-neutral">Unavailable</span></div>
+            {% endif %}
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-kpi-top">
+                <span class="dm-kpi-label">CPU Load (1m/5m/15m)</span>
+                <span class="material-symbols-outlined dm-kpi-icon">developer_board</span>
+            </div>
+            {% if latest_metric and latest_metric.cpu_load_1m is not None %}
+                <div class="dm-kpi-row"><span class="dm-kpi-value">{{ latest_metric.cpu_load_1m }}</span></div>
+                <p class="dm-kpi-meta">5m: {{ latest_metric.cpu_load_5m }} &middot; 15m: {{ latest_metric.cpu_load_15m }}</p>
+            {% else %}
+                <div class="dm-kpi-row"><span class="dm-badge dm-badge-neutral">Unavailable</span></div>
+            {% endif %}
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-kpi-top">
+                <span class="dm-kpi-label">Runtime Stack</span>
+                <span class="material-symbols-outlined dm-kpi-icon">terminal</span>
+            </div>
+            <div class="dm-kpi-row"><span class="dm-kpi-value">Py {{ server.python_version|default:"—" }}</span></div>
+            <p class="dm-kpi-meta">PHP: {{ server.php_version|default:"Unavailable" }}</p>
+        </div>
+    </div>
+
+    <!-- Resource Chart -->
+    <div class="dm-card">
+        <div class="dm-card-header">
+            <div>
+                <h2 class="dm-card-title">Resource Utilization History ({{ range_hours }}h)</h2>
+                <p class="dm-card-desc">Disk and Memory percentage over recorded collection snapshots.</p>
+            </div>
+        </div>
+        {% if recent_metrics %}
+            <div class="dm-chart-box"><canvas id="dmServerDetailChart"></canvas></div>
+        {% else %}
+            <div class="dm-empty">
+                <p class="dm-empty-title">No snapshots collected yet</p>
+                <p class="dm-empty-desc">Click <strong>Collect Now</strong> or schedule <code>collect_server_metrics</code>.</p>
+            </div>
+        {% endif %}
+    </div>
+
+    <!-- Recent Metric Snapshots Table -->
+    <div class="dm-card">
+        <div class="dm-card-header">
+            <div>
+                <h2 class="dm-card-title">Recent Snapshots</h2>
+                <p class="dm-card-desc">Latest 30 collected host telemetry records.</p>
+            </div>
+        </div>
+        {% if recent_metrics %}
+            <div class="dm-table-wrap">
+                <table class="dm-table">
+                    <thead>
+                        <tr>
+                            <th>Collected</th>
+                            <th>Disk</th>
+                            <th>Memory</th>
+                            <th>CPU (1m)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for m in recent_metrics %}
+                        <tr>
+                            <td class="dm-cell-mono">{{ m.collected_at|date:"d M Y H:i:s" }}</td>
+                            <td class="dm-cell-mono">{% if m.disk_usage_percent is not None %}{{ m.disk_usage_percent }}% ({{ m.disk_available_gb }} GB free){% else %}Unavailable{% endif %}</td>
+                            <td class="dm-cell-mono">{% if m.memory_usage_percent is not None %}{{ m.memory_usage_percent }}%{% else %}Unavailable{% endif %}</td>
+                            <td class="dm-cell-mono">{% if m.cpu_load_1m is not None %}{{ m.cpu_load_1m }}{% else %}Unavailable{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="dm-empty"><p class="dm-empty-title">No metric snapshots yet</p></div>
+        {% endif %}
+    </div>
+</div>
+
+<script id="dm-server-chart-data" type="application/json">{{ chart_data_json|safe }}</script>
+{% endblock %}
