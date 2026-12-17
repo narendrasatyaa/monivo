@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
 from django.db.models import Avg, Count, Q
-from django.db.models.functions import TruncHour
 from django.http import HttpRequest
 from django.utils import timezone
 
@@ -106,29 +106,42 @@ def dashboard_callback(request: HttpRequest, context: dict[str, Any]) -> dict[st
         }
 
         # 2. Hourly website uptime, response time, and availability trend (24h)
-        hourly_qs = (
-            checks_24h.annotate(bucket=TruncHour("checked_at"))
-            .values("bucket")
-            .annotate(
-                total=Count("id"),
-                success=Count("id", filter=Q(is_success=True)),
-                failed=Count("id", filter=Q(is_success=False)),
-                avg_ms=Avg("response_time_ms"),
-            )
-            .order_by("bucket")
+        # Bucket in Python via zoneinfo instead of SQL TruncHour/CONVERT_TZ so it works
+        # reliably on cPanel shared hosting where MySQL timezone tables are not populated.
+        hourly_buckets: dict[Any, dict[str, Any]] = defaultdict(
+            lambda: {"total": 0, "success": 0, "failed": 0, "resp_sum": 0, "resp_count": 0}
         )
-        for row in hourly_qs:
-            if row["bucket"] is None:
+        for checked_at, is_success, response_time_ms in checks_24h.values_list(
+            "checked_at", "is_success", "response_time_ms"
+        ).iterator(chunk_size=1000):
+            if checked_at is None:
                 continue
-            label = timezone.localtime(row["bucket"]).strftime("%H:%M")
-            pct = round((row["success"] / row["total"]) * 100, 1) if row["total"] else 0.0
+            local_dt = timezone.localtime(checked_at)
+            hour_key = local_dt.replace(minute=0, second=0, microsecond=0)
+            bucket = hourly_buckets[hour_key]
+            bucket["total"] += 1
+            if is_success:
+                bucket["success"] += 1
+            else:
+                bucket["failed"] += 1
+            if response_time_ms is not None:
+                bucket["resp_sum"] += response_time_ms
+                bucket["resp_count"] += 1
+
+        for hour_key in sorted(hourly_buckets.keys()):
+            bucket = hourly_buckets[hour_key]
+            label = hour_key.strftime("%H:%M")
+            pct = round((bucket["success"] / bucket["total"]) * 100, 1) if bucket["total"] else 0.0
+            avg_ms = (
+                round(bucket["resp_sum"] / bucket["resp_count"])
+                if bucket["resp_count"]
+                else 0
+            )
             chart_payload["website_labels"].append(label)
             chart_payload["uptime_series"].append(pct)
-            chart_payload["response_series"].append(
-                round(row["avg_ms"]) if row["avg_ms"] is not None else 0
-            )
-            chart_payload["up_counts"].append(row["success"])
-            chart_payload["down_counts"].append(row["failed"])
+            chart_payload["response_series"].append(avg_ms)
+            chart_payload["up_counts"].append(bucket["success"])
+            chart_payload["down_counts"].append(bucket["failed"])
 
         # 3. Server resource utilization history (latest 30 snapshots from primary server)
         primary_server = Server.objects.filter(is_active=True).order_by("id").first()

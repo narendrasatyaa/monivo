@@ -178,7 +178,6 @@ class MonitoringCheckAdmin(ModelAdmin):
     list_filter_submit = True
     search_fields = ("website__name", "website__url", "error_message")
     list_select_related = ("website",)
-    date_hierarchy = "checked_at"
     readonly_fields = (
         "website",
         "http_status_code",
