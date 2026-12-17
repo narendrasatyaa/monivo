@@ -1,0 +1,520 @@
+{% extends "admin/base.html" %}
+{% load i18n %}
+
+{% block title %}
+    Operations Dashboard | {{ site_title|default:"Monivo - Monitor Everything" }}
+{% endblock %}
+
+{% block branding %}
+    {% include "unfold/helpers/site_branding.html" %}
+{% endblock %}
+
+{% block content %}
+<div class="dm-dashboard">
+    <!-- Top Operational Header -->
+    <div class="dm-header">
+        <div>
+            <h1 class="dm-title">Operations Dashboard</h1>
+            <p class="dm-subtitle">
+                Satu dashboard untuk memantau website, server, database, dan insiden.
+            </p>
+        </div>
+        <div class="dm-btn-group">
+            {% if open_incidents_count > 0 %}
+                <a href="{% url 'admin:incidents_incident_changelist' %}?status__exact=open" class="dm-badge dm-badge-danger" style="text-decoration:none;">
+                    <span class="dm-dot dm-dot-danger"></span>
+                    {{ open_incidents_count }} Open Incident{{ open_incidents_count|pluralize }}
+                </a>
+            {% endif %}
+            {% if unread_notifications_count > 0 %}
+                <a href="{% url 'admin:notifications_notification_changelist' %}?is_read__exact=0" class="dm-badge dm-badge-warning" style="text-decoration:none;">
+                    {{ unread_notifications_count }} Unread Alert{{ unread_notifications_count|pluralize }}
+                </a>
+            {% endif %}
+            <div class="dm-meta-pill">
+                <span class="dm-dot dm-dot-{{ overall_status.state }}"></span>
+                <span>{{ overall_status.label }}</span>
+                <span>&middot;</span>
+                <span>{{ dashboard_generated_at|date:"d M Y, H:i:s" }} WIB</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Row 1: Website Monitoring KPIs (4 Columns) -->
+    <div class="dm-kpi-grid">
+        <div class="dm-card">
+            <div class="dm-kpi-top">
+                <span class="dm-kpi-label">Registered Websites</span>
+                <span class="material-symbols-outlined dm-kpi-icon">language</span>
+            </div>
+            <div class="dm-kpi-row">
+                <span class="dm-kpi-value">{{ website_stats.total }}</span>
+                <span class="dm-badge dm-badge-success">{{ website_stats.online }} Online</span>
+            </div>
+            <p class="dm-kpi-meta">
+                Degraded: <strong>{{ website_stats.degraded }}</strong> &middot;
+                Offline: <strong>{{ website_stats.offline }}</strong>
+            </p>
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-kpi-top">
+                <span class="dm-kpi-label">Overall Uptime (24h)</span>
+                <span class="material-symbols-outlined dm-kpi-icon">check_circle</span>
+            </div>
+            <div class="dm-kpi-row">
+                <span class="dm-kpi-value">
+                    {% if website_stats.overall_uptime_pct is not None %}{{ website_stats.overall_uptime_pct }}%{% else %}&mdash;{% endif %}
+                </span>
+                {% if website_stats.overall_uptime_pct is not None %}
+                    {% if website_stats.overall_uptime_pct >= 99 %}
+                        <span class="dm-badge dm-badge-success">Healthy</span>
+                    {% elif website_stats.overall_uptime_pct >= 95 %}
+                        <span class="dm-badge dm-badge-warning">Degraded</span>
+                    {% else %}
+                        <span class="dm-badge dm-badge-danger">Impacted</span>
+                    {% endif %}
+                {% else %}
+                    <span class="dm-badge dm-badge-neutral">No Checks</span>
+                {% endif %}
+            </div>
+            <p class="dm-kpi-meta">
+                Based on <strong>{{ website_stats.total_checks_24h }}</strong> check{{ website_stats.total_checks_24h|pluralize }} in last 24h
+            </p>
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-kpi-top">
+                <span class="dm-kpi-label">Avg Response Time</span>
+                <span class="material-symbols-outlined dm-kpi-icon">speed</span>
+            </div>
+            <div class="dm-kpi-row">
+                <span class="dm-kpi-value">
+                    {% if website_stats.avg_response_ms is not None %}{{ website_stats.avg_response_ms }} ms{% else %}&mdash;{% endif %}
+                </span>
+                <span class="dm-badge dm-badge-neutral">24h Mean</span>
+            </div>
+            <p class="dm-kpi-meta">
+                Degraded threshold: <strong>{% if monitoring_config %}{{ monitoring_config.degraded_response_threshold_ms }} ms{% else %}&mdash;{% endif %}</strong>
+            </p>
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-kpi-top">
+                <span class="dm-kpi-label">Database Status</span>
+                <span class="material-symbols-outlined dm-kpi-icon">database</span>
+            </div>
+            <div class="dm-kpi-row">
+                {% if db_health.status == "connected" %}
+                    <span class="dm-kpi-value">{{ db_health.latency_ms }} ms</span>
+                    <span class="dm-badge dm-badge-success">
+                        <span class="dm-dot dm-dot-success"></span>
+                        Connected
+                    </span>
+                {% else %}
+                    <span class="dm-kpi-value">Error</span>
+                    <span class="dm-badge dm-badge-danger">
+                        <span class="dm-dot dm-dot-danger"></span>
+                        Offline
+                    </span>
+                {% endif %}
+            </div>
+            <p class="dm-kpi-meta">
+                <strong>{{ db_health.name }}</strong>
+                {% if db_health.size_mb is not None %}&middot; {{ db_health.size_mb }} MB{% endif %}
+                {% if db_health.table_count is not None %}&middot; {{ db_health.table_count }} tables{% endif %}
+            </p>
+        </div>
+    </div>
+
+    <!-- Row 2: Live Server Resource KPIs (Disk / Memory / CPU / Uptime) -->
+    <div class="dm-kpi-grid">
+        <div class="dm-card">
+            <div class="dm-kpi-top">
+                <span class="dm-kpi-label">Server Disk Usage</span>
+                <span class="material-symbols-outlined dm-kpi-icon">hard_drive</span>
+            </div>
+            {% if host.disk %}
+                <div class="dm-kpi-row">
+                    <span class="dm-kpi-value">{{ host.disk.usage_percent }}%</span>
+                    <span class="dm-badge dm-badge-{{ host.disk_state }}">
+                        <span class="dm-dot dm-dot-{{ host.disk_state }}"></span>
+                        {% if host.disk_state == "danger" %}Critical{% elif host.disk_state == "warning" %}High{% else %}Normal{% endif %}
+                    </span>
+                </div>
+                <div class="dm-progress-track">
+                    <div class="dm-progress-fill dm-fill-{{ host.disk_state }}" style="width: {{ host.disk.usage_percent }}%;"></div>
+                </div>
+                <p class="dm-kpi-meta">
+                    <strong>{{ host.disk.used_gb }} GB</strong> / {{ host.disk.total_gb }} GB &middot; {{ host.disk.available_gb }} GB free
+                </p>
+            {% else %}
+                <div class="dm-kpi-row"><span class="dm-badge dm-badge-neutral">Unavailable</span></div>
+                <p class="dm-kpi-meta">Disk telemetry restricted by host.</p>
+            {% endif %}
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-kpi-top">
+                <span class="dm-kpi-label">Memory (RAM)</span>
+                <span class="material-symbols-outlined dm-kpi-icon">memory</span>
+            </div>
+            {% if host.memory %}
+                <div class="dm-kpi-row">
+                    <span class="dm-kpi-value">{{ host.memory.usage_percent }}%</span>
+                    <span class="dm-badge dm-badge-{{ host.memory_state }}">
+                        <span class="dm-dot dm-dot-{{ host.memory_state }}"></span>
+                        {% if host.memory_state == "danger" %}Critical{% elif host.memory_state == "warning" %}High{% else %}Normal{% endif %}
+                    </span>
+                </div>
+                <div class="dm-progress-track">
+                    <div class="dm-progress-fill dm-fill-{{ host.memory_state }}" style="width: {{ host.memory.usage_percent }}%;"></div>
+                </div>
+                <p class="dm-kpi-meta">
+                    <strong>{{ host.memory.used_gb }} GB</strong> / {{ host.memory.total_gb }} GB &middot; {{ host.memory.available_gb }} GB free
+                </p>
+            {% else %}
+                <div class="dm-kpi-row"><span class="dm-badge dm-badge-neutral">Unavailable</span></div>
+                <p class="dm-kpi-meta">Memory metrics restricted by host.</p>
+            {% endif %}
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-kpi-top">
+                <span class="dm-kpi-label">CPU Load Average</span>
+                <span class="material-symbols-outlined dm-kpi-icon">developer_board</span>
+            </div>
+            {% if host.cpu %}
+                <div class="dm-kpi-row">
+                    <span class="dm-kpi-value">{{ host.cpu.load_1m }}</span>
+                    <span class="dm-badge dm-badge-{{ host.cpu_state }}">
+                        {% if host.cpu.load_percent is not None %}{{ host.cpu.load_percent }}%{% else %}Active{% endif %}
+                    </span>
+                </div>
+                {% if host.cpu.load_percent is not None %}
+                    <div class="dm-progress-track">
+                        <div class="dm-progress-fill dm-fill-{{ host.cpu_state }}" style="width: {{ host.cpu.load_percent }}%;"></div>
+                    </div>
+                {% endif %}
+                <p class="dm-kpi-meta">
+                    5m: <strong>{{ host.cpu.load_5m }}</strong> &middot; 15m: <strong>{{ host.cpu.load_15m }}</strong>
+                    {% if host.cpu.cpu_count %}&middot; {{ host.cpu.cpu_count }} cores{% endif %}
+                </p>
+            {% else %}
+                <div class="dm-kpi-row"><span class="dm-badge dm-badge-neutral">Unavailable</span></div>
+                <p class="dm-kpi-meta">CPU load restricted by host.</p>
+            {% endif %}
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-kpi-top">
+                <span class="dm-kpi-label">Server Uptime &amp; Runtime</span>
+                <span class="material-symbols-outlined dm-kpi-icon">dns</span>
+            </div>
+            <div class="dm-kpi-row">
+                <span class="dm-kpi-value">
+                    {% if host.uptime_display %}{{ host.uptime_display }}{% else %}N/A{% endif %}
+                </span>
+                <span class="dm-badge dm-badge-neutral">Py {{ host.python_version }}</span>
+            </div>
+            <p class="dm-kpi-meta">
+                {{ host.os_info }}
+                {% if host.php_version %}&middot; PHP {{ host.php_version }}{% endif %}
+            </p>
+        </div>
+    </div>
+
+    <!-- Row 3: Charts — Uptime History & Response Time History -->
+    <div class="dm-two-col">
+        <div class="dm-card">
+            <div class="dm-card-header">
+                <div>
+                    <h2 class="dm-card-title">Website Uptime History (24h)</h2>
+                    <p class="dm-card-desc">Hourly availability percentage across all active websites.</p>
+                </div>
+                <a href="{% url 'admin:websites_monitoringcheck_changelist' %}" class="dm-btn">History</a>
+            </div>
+            {% if website_stats.total_checks_24h > 0 %}
+                <div class="dm-chart-box"><canvas id="dmChartUptime"></canvas></div>
+            {% else %}
+                <div class="dm-empty">
+                    <p class="dm-empty-title">No check data in last 24 hours</p>
+                    <p class="dm-empty-desc">Add a website and run <code>check_websites</code> to populate uptime history.</p>
+                </div>
+            {% endif %}
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-card-header">
+                <div>
+                    <h2 class="dm-card-title">Response Time History (24h)</h2>
+                    <p class="dm-card-desc">Hourly mean HTTP response latency in milliseconds.</p>
+                </div>
+                <a href="{% url 'admin:websites_website_changelist' %}" class="dm-btn">Manage Sites</a>
+            </div>
+            {% if website_stats.total_checks_24h > 0 %}
+                <div class="dm-chart-box"><canvas id="dmChartResponse"></canvas></div>
+            {% else %}
+                <div class="dm-empty">
+                    <p class="dm-empty-title">No latency samples yet</p>
+                    <p class="dm-empty-desc">Response times appear here automatically after scheduled checks run.</p>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Row 4: Charts — Availability Trends & Server Resource Utilization -->
+    <div class="dm-two-col">
+        <div class="dm-card">
+            <div class="dm-card-header">
+                <div>
+                    <h2 class="dm-card-title">Website Availability Trends (24h)</h2>
+                    <p class="dm-card-desc">Successful vs failed HTTP checks per hour.</p>
+                </div>
+            </div>
+            {% if website_stats.total_checks_24h > 0 %}
+                <div class="dm-chart-box"><canvas id="dmChartAvailability"></canvas></div>
+            {% else %}
+                <div class="dm-empty">
+                    <p class="dm-empty-title">No availability trend data yet</p>
+                    <p class="dm-empty-desc">Check results are aggregated hourly from actual database records.</p>
+                </div>
+            {% endif %}
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-card-header">
+                <div>
+                    <h2 class="dm-card-title">Server Resource Utilization (24h)</h2>
+                    <p class="dm-card-desc">Recorded Disk &amp; Memory utilization trend from Cron snapshots.</p>
+                </div>
+                {% if primary_server %}
+                    <a href="{% url 'server_detail' primary_server.pk %}" class="dm-btn">Server Detail</a>
+                {% else %}
+                    <a href="{% url 'admin:servers_server_changelist' %}" class="dm-btn">Servers</a>
+                {% endif %}
+            </div>
+            {% if primary_server and primary_server.metrics.exists %}
+                <div class="dm-chart-box"><canvas id="dmChartServerResources"></canvas></div>
+            {% else %}
+                <div class="dm-empty">
+                    <p class="dm-empty-title">No historical server snapshots yet</p>
+                    <p class="dm-empty-desc">Run <code>python manage.py collect_server_metrics</code> via Cron to chart resource trends.</p>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Row 5: Monitored Websites & Recent Incidents -->
+    <div class="dm-main-grid">
+        <div class="dm-card">
+            <div class="dm-card-header">
+                <div>
+                    <h2 class="dm-card-title">Monitored Websites</h2>
+                    <p class="dm-card-desc">Latest live status, response latency, and SSL state.</p>
+                </div>
+                {% if perms.websites.add_website %}
+                <a href="{% url 'admin:websites_website_add' %}" class="dm-btn">
+                    <span class="material-symbols-outlined" style="font-size: 0.95rem;">add</span>
+                    Add Website
+                </a>
+                {% endif %}
+            </div>
+
+            {% if registered_websites %}
+                <div class="dm-table-wrap">
+                    <table class="dm-table">
+                        <thead>
+                            <tr>
+                                <th>Website</th>
+                                <th>Env</th>
+                                <th>Status</th>
+                                <th>Latency</th>
+                                <th>SSL</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for site in registered_websites %}
+                            <tr>
+                                <td>
+                                    <div class="dm-cell-strong">{{ site.name }}</div>
+                                    <div class="dm-cell-mono">{{ site.url }}</div>
+                                </td>
+                                <td><span class="dm-badge dm-badge-neutral">{{ site.get_environment_display }}</span></td>
+                                <td>
+                                    {% if site.current_status == "online" %}
+                                        <span class="dm-badge dm-badge-success"><span class="dm-dot dm-dot-success"></span>Online</span>
+                                    {% elif site.current_status == "degraded" %}
+                                        <span class="dm-badge dm-badge-warning"><span class="dm-dot dm-dot-warning"></span>Degraded</span>
+                                    {% elif site.current_status == "offline" %}
+                                        <span class="dm-badge dm-badge-danger"><span class="dm-dot dm-dot-danger"></span>Offline</span>
+                                    {% else %}
+                                        <span class="dm-badge dm-badge-neutral">Unknown</span>
+                                    {% endif %}
+                                </td>
+                                <td class="dm-cell-mono">
+                                    {% if site.last_response_time_ms is not None %}{{ site.last_response_time_ms }} ms{% else %}&mdash;{% endif %}
+                                </td>
+                                <td>
+                                    {% if site.ssl_status == "valid" %}
+                                        <span class="dm-badge dm-badge-success">Valid{% if site.ssl_days_remaining is not None %} ({{ site.ssl_days_remaining }}d){% endif %}</span>
+                                    {% elif site.ssl_status == "expiring" %}
+                                        <span class="dm-badge dm-badge-warning">Expiring ({{ site.ssl_days_remaining }}d)</span>
+                                    {% elif site.ssl_status == "expired" %}
+                                        <span class="dm-badge dm-badge-danger">Expired</span>
+                                    {% else %}
+                                        <span class="dm-badge dm-badge-neutral">N/A</span>
+                                    {% endif %}
+                                </td>
+                                <td style="text-align:right;">
+                                    <a href="{% url 'website_detail' site.pk %}" class="dm-btn">Charts</a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="dm-empty">
+                    <p class="dm-empty-title">No websites registered yet</p>
+                    <p class="dm-empty-desc">Click <strong>Add Website</strong> above to start monitoring your demo applications.</p>
+                </div>
+            {% endif %}
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-card-header">
+                <div>
+                    <h2 class="dm-card-title">Recent Incidents</h2>
+                    <p class="dm-card-desc">Deduplicated outages, SSL &amp; database alerts.</p>
+                </div>
+                <a href="{% url 'admin:incidents_incident_changelist' %}" class="dm-btn">All</a>
+            </div>
+
+            {% if recent_incidents %}
+                <div class="dm-table-wrap">
+                    <table class="dm-table">
+                        <thead>
+                            <tr>
+                                <th>Incident</th>
+                                <th>Status</th>
+                                <th>Started</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for inc in recent_incidents %}
+                            <tr>
+                                <td>
+                                    <div class="dm-cell-strong">{{ inc.title }}</div>
+                                    <div class="dm-cell-mono">{{ inc.target_name }} &middot; &times;{{ inc.occurrence_count }}</div>
+                                </td>
+                                <td>
+                                    {% if inc.status == "open" %}
+                                        <span class="dm-badge dm-badge-danger">Open</span>
+                                    {% elif inc.status == "acknowledged" %}
+                                        <span class="dm-badge dm-badge-warning">Ack</span>
+                                    {% else %}
+                                        <span class="dm-badge dm-badge-success">Resolved</span>
+                                    {% endif %}
+                                </td>
+                                <td class="dm-cell-mono">{{ inc.started_at|date:"d M H:i" }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="dm-empty">
+                    <p class="dm-empty-title">No incidents recorded</p>
+                    <p class="dm-empty-desc">All monitored services are clean with zero reported outages.</p>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Row 6: Recent Monitoring Activity & Host Runtime Specs -->
+    <div class="dm-main-grid">
+        <div class="dm-card">
+            <div class="dm-card-header">
+                <div>
+                    <h2 class="dm-card-title">Recent Monitoring Activity</h2>
+                    <p class="dm-card-desc">Latest HTTP check executions stored in database.</p>
+                </div>
+                <a href="{% url 'admin:websites_monitoringcheck_changelist' %}" class="dm-btn">Filter Log</a>
+            </div>
+
+            {% if recent_checks %}
+                <div class="dm-table-wrap">
+                    <table class="dm-table">
+                        <thead>
+                            <tr>
+                                <th>Website</th>
+                                <th>Result</th>
+                                <th>HTTP</th>
+                                <th>Latency</th>
+                                <th>Checked</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for chk in recent_checks %}
+                            <tr>
+                                <td class="dm-cell-strong">{{ chk.website.name }}</td>
+                                <td>
+                                    {% if chk.result == "up" %}
+                                        <span class="dm-badge dm-badge-success">Online</span>
+                                    {% elif chk.result == "degraded" %}
+                                        <span class="dm-badge dm-badge-warning">Degraded</span>
+                                    {% else %}
+                                        <span class="dm-badge dm-badge-danger">{{ chk.get_result_display }}</span>
+                                    {% endif %}
+                                </td>
+                                <td class="dm-cell-mono">{{ chk.http_status_code|default:"—" }}</td>
+                                <td class="dm-cell-mono">
+                                    {% if chk.response_time_ms is not None %}{{ chk.response_time_ms }} ms{% else %}&mdash;{% endif %}
+                                </td>
+                                <td class="dm-cell-mono">{{ chk.checked_at|date:"d M H:i:s" }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="dm-empty">
+                    <p class="dm-empty-title">No monitoring checks yet</p>
+                    <p class="dm-empty-desc">Run <code>python manage.py check_websites --force</code> or trigger a manual check.</p>
+                </div>
+            {% endif %}
+        </div>
+
+        <div class="dm-card">
+            <div class="dm-card-header">
+                <div>
+                    <h2 class="dm-card-title">Host Runtime Diagnostics</h2>
+                    <p class="dm-card-desc">Live server specs (safe for shared hosting).</p>
+                </div>
+            </div>
+            <div class="dm-spec-grid">
+                <div class="dm-spec-item">
+                    <span class="dm-spec-label">Hostname</span>
+                    <span class="dm-spec-value">{{ host.hostname|default:"Unavailable" }}</span>
+                </div>
+                <div class="dm-spec-item">
+                    <span class="dm-spec-label">Python / Django</span>
+                    <span class="dm-spec-value">{{ host.python_version }} / {{ host.django_version }}</span>
+                </div>
+                <div class="dm-spec-item">
+                    <span class="dm-spec-label">PHP Runtime</span>
+                    <span class="dm-spec-value">{{ host.php_version|default:"Unavailable" }}</span>
+                </div>
+                <div class="dm-spec-item">
+                    <span class="dm-spec-label">Database Engine</span>
+                    <span class="dm-spec-value">{{ db_health.engine }}{% if db_health.version %} {{ db_health.version }}{% endif %}</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script id="dm-dashboard-charts-data" type="application/json">{{ dashboard_charts_json|safe }}</script>
+{% endblock %}
