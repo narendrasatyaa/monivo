@@ -32,6 +32,17 @@ class FoundationIntegrationTests(TestCase):
         self.assertIn(reverse("admin:login"), admin_resp.url)
 
     def test_authenticated_dashboard_renders_live_db_status_without_secrets(self):
+        from apps.websites.models import MonitoringCheck, Website
+
+        site = Website.objects.create(name="Live Site", url="https://example.com")
+        MonitoringCheck.objects.create(
+            website=site,
+            http_status_code=200,
+            response_time_ms=145,
+            result=MonitoringCheck.Result.UP,
+            is_success=True,
+        )
+
         self.client.force_login(self.superuser)
         resp = self.client.get(reverse("admin:index"))
 
@@ -44,6 +55,7 @@ class FoundationIntegrationTests(TestCase):
         self.assertIn("Memory (RAM)", html)
         self.assertIn("CPU Load Average", html)
         self.assertIn("Connected", html)
+        self.assertIn("dmChartUptime", html)
         self.assertNotIn(settings.SECRET_KEY, html)
         # Empty sidebar badges must not render literal "None"
         self.assertNotIn("\n        None\n", html)
