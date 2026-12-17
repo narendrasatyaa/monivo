@@ -72,6 +72,21 @@ class FoundationIntegrationTests(TestCase):
         add_resp = self.client.get(reverse("admin:core_monitoringconfiguration_add"))
         self.assertEqual(add_resp.status_code, 403)
 
+    def test_crud_changelists_render_labeled_add_button(self):
+        self.client.force_login(self.superuser)
+        for url_name, expected_label in [
+            ("admin:websites_website_changelist", "Add website"),
+            ("admin:servers_server_changelist", "Add server"),
+            ("admin:databases_databaseconnection_changelist", "Add Database Connection"),
+            ("admin:incidents_incident_changelist", "Add incident"),
+            ("admin:auth_user_changelist", "Add user"),
+        ]:
+            resp = self.client.get(reverse(url_name))
+            self.assertEqual(resp.status_code, 200)
+            html = resp.content.decode("utf-8")
+            self.assertIn("dm-add-btn", html)
+            self.assertIn(expected_label, html)
+
     def test_passenger_wsgi_exposes_callable_application(self):
         import passenger_wsgi
 

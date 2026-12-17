@@ -1,5 +1,5 @@
-{% with badge_val=item.badge_callback|default_if_none:"" %}
-{% if badge_val %}
+{% with badge_val=item.badge_callback|stringformat:"s" %}
+{% if badge_val and badge_val != "None" %}
     <span class="font-semibold h-[18px] leading-[18px] ml-2 px-1 relative rounded-xs text-center text-[11px] whitespace-nowrap uppercase min-w-[18px]
                  {% if item.badge_style == "solid" %}
                      text-white text-shadow-xs
