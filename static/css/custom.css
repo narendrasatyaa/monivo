@@ -26,6 +26,13 @@ body {
     background-color: var(--dm-canvas);
 }
 
+/* Crisp rounded logo badge in sidebar header */
+#nav-sidebar-inner img[alt="Home"] {
+    border-radius: 0.5rem;
+    object-fit: cover;
+    border: 1px solid var(--dm-border);
+}
+
 /* Keep primary buttons and nested icons crisp in dark mode */
 .dark button[type="submit"].bg-primary-600,
 .dark a.bg-primary-600 {

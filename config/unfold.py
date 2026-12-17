@@ -12,7 +12,15 @@ UNFOLD = {
     "SITE_TITLE": "Monivo - Monitor Everything",
     "SITE_HEADER": "Monivo",
     "SITE_SUBHEADER": "Monitor Everything",
-    "SITE_SYMBOL": "monitoring",
+    "SITE_ICON": lambda request: static("img/logo-monivo.png"),
+    "SITE_FAVICONS": [
+        {
+            "rel": "icon",
+            "sizes": "32x32",
+            "type": "image/png",
+            "href": lambda request: static("img/logo-monivo.png"),
+        },
+    ],
     "SITE_URL": "/admin/",
     "SHOW_HISTORY": True,
     "SHOW_VIEW_ON_SITE": False,
