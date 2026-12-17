@@ -26,16 +26,57 @@ body {
     background-color: var(--dm-canvas);
 }
 
-/* Keep primary buttons crisp in dark mode */
+/* Keep primary buttons and nested icons crisp in dark mode */
 .dark button[type="submit"].bg-primary-600,
 .dark a.bg-primary-600 {
     background-color: #fafafa !important;
     color: #09090b !important;
 }
 
+.dark button[type="submit"].bg-primary-600 span,
+.dark a.bg-primary-600 span {
+    color: #09090b !important;
+}
+
 .dark button[type="submit"].bg-primary-600:hover,
 .dark a.bg-primary-600:hover {
     background-color: #e4e4e7 !important;
+}
+
+/* Clear "+ Add <Model>" action button across all CRUD pages */
+.dm-add-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    height: 34px;
+    padding: 0 0.85rem;
+    border-radius: 0.375rem;
+    background-color: #09090b;
+    color: #ffffff !important;
+    font-size: 0.8rem;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    text-decoration: none;
+    transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+.dm-add-btn:hover {
+    background-color: #27272a;
+}
+
+.dm-add-btn-icon {
+    font-size: 1.05rem !important;
+    color: inherit !important;
+}
+
+.dark .dm-add-btn {
+    background-color: #fafafa;
+    color: #09090b !important;
+}
+
+.dark .dm-add-btn:hover {
+    background-color: #e4e4e7;
 }
 
 /* Dashboard container */
