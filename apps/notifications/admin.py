@@ -11,13 +11,13 @@ from unfold.contrib.filters.admin import RangeDateFilter
 from apps.notifications.models import Notification
 
 
-def unread_notifications_badge(request: HttpRequest) -> str | None:
-    """Return unread internal notification count badge for Unfold sidebar."""
+def unread_notifications_badge(request: HttpRequest) -> str:
+    """Return unread internal notification count badge for Unfold sidebar (empty when 0)."""
     count = Notification.objects.filter(
         channel=Notification.Channel.INTERNAL,
         is_read=False,
     ).count()
-    return str(count) if count > 0 else None
+    return str(count) if count > 0 else ""
 
 
 @admin.register(Notification)

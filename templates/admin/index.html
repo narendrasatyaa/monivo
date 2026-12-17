@@ -131,7 +131,7 @@
     <div class="dm-kpi-grid">
         <div class="dm-card">
             <div class="dm-kpi-top">
-                <span class="dm-kpi-label">Server Disk Usage</span>
+                <span class="dm-kpi-label">{% if host.disk and host.disk.source == "cpanel_quota" %}Account Disk Quota{% else %}Server Disk Usage{% endif %}</span>
                 <span class="material-symbols-outlined dm-kpi-icon">hard_drive</span>
             </div>
             {% if host.disk %}
@@ -156,7 +156,7 @@
 
         <div class="dm-card">
             <div class="dm-kpi-top">
-                <span class="dm-kpi-label">Memory (RAM)</span>
+                <span class="dm-kpi-label">{% if host.memory and host.memory.source == "cpanel_lve" %}Account Memory (LVE){% else %}Memory (RAM){% endif %}</span>
                 <span class="material-symbols-outlined dm-kpi-icon">memory</span>
             </div>
             {% if host.memory %}
@@ -171,7 +171,7 @@
                     <div class="dm-progress-fill dm-fill-{{ host.memory_state }}" style="width: {{ host.memory.usage_percent }}%;"></div>
                 </div>
                 <p class="dm-kpi-meta">
-                    <strong>{{ host.memory.used_gb }} GB</strong> / {{ host.memory.total_gb }} GB &middot; {{ host.memory.available_gb }} GB free
+                    <strong>{{ host.memory.used_display }}</strong> / {{ host.memory.total_gb }} GB &middot; {{ host.memory.available_gb }} GB free
                 </p>
             {% else %}
                 <div class="dm-kpi-row"><span class="dm-badge dm-badge-neutral">Unavailable</span></div>
@@ -181,25 +181,40 @@
 
         <div class="dm-card">
             <div class="dm-kpi-top">
-                <span class="dm-kpi-label">CPU Load Average</span>
+                <span class="dm-kpi-label">{% if host.cpu and host.cpu.source == "cpanel_lve" %}Account CPU &amp; Processes{% else %}CPU Load Average{% endif %}</span>
                 <span class="material-symbols-outlined dm-kpi-icon">developer_board</span>
             </div>
             {% if host.cpu %}
-                <div class="dm-kpi-row">
-                    <span class="dm-kpi-value">{{ host.cpu.load_1m }}</span>
-                    <span class="dm-badge dm-badge-{{ host.cpu_state }}">
-                        {% if host.cpu.load_percent is not None %}{{ host.cpu.load_percent }}%{% else %}Active{% endif %}
-                    </span>
-                </div>
-                {% if host.cpu.load_percent is not None %}
-                    <div class="dm-progress-track">
-                        <div class="dm-progress-fill dm-fill-{{ host.cpu_state }}" style="width: {{ host.cpu.load_percent }}%;"></div>
+                {% if host.cpu.source == "cpanel_lve" and host.cpu.entry_processes_used is not None %}
+                    <div class="dm-kpi-row">
+                        <span class="dm-kpi-value">{{ host.cpu.entry_processes_used }} / {{ host.cpu.entry_processes_max }}</span>
+                        <span class="dm-badge dm-badge-{{ host.cpu_state }}">
+                            {% if host.cpu.account_cpu_percent is not None %}CPU {{ host.cpu.account_cpu_percent }}%{% else %}Entry Proc{% endif %}
+                        </span>
                     </div>
+                    <p class="dm-kpi-meta">
+                        {% if host.cpu.total_processes_used is not None %}
+                            Processes: <strong>{{ host.cpu.total_processes_used }} / {{ host.cpu.total_processes_max }}</strong> &middot;
+                        {% endif %}
+                        Node load: <strong>{{ host.cpu.load_1m }}</strong>
+                    </p>
+                {% else %}
+                    <div class="dm-kpi-row">
+                        <span class="dm-kpi-value">{{ host.cpu.load_1m }}</span>
+                        <span class="dm-badge dm-badge-{{ host.cpu_state }}">
+                            {% if host.cpu.load_percent is not None %}{{ host.cpu.load_percent }}%{% else %}Active{% endif %}
+                        </span>
+                    </div>
+                    {% if host.cpu.load_percent is not None %}
+                        <div class="dm-progress-track">
+                            <div class="dm-progress-fill dm-fill-{{ host.cpu_state }}" style="width: {{ host.cpu.load_percent }}%;"></div>
+                        </div>
+                    {% endif %}
+                    <p class="dm-kpi-meta">
+                        5m: <strong>{{ host.cpu.load_5m }}</strong> &middot; 15m: <strong>{{ host.cpu.load_15m }}</strong>
+                        {% if host.cpu.cpu_count %}&middot; {{ host.cpu.cpu_count }} cores{% endif %}
+                    </p>
                 {% endif %}
-                <p class="dm-kpi-meta">
-                    5m: <strong>{{ host.cpu.load_5m }}</strong> &middot; 15m: <strong>{{ host.cpu.load_15m }}</strong>
-                    {% if host.cpu.cpu_count %}&middot; {{ host.cpu.cpu_count }} cores{% endif %}
-                </p>
             {% else %}
                 <div class="dm-kpi-row"><span class="dm-badge dm-badge-neutral">Unavailable</span></div>
                 <p class="dm-kpi-meta">CPU load restricted by host.</p>

@@ -45,6 +45,8 @@ class FoundationIntegrationTests(TestCase):
         self.assertIn("CPU Load Average", html)
         self.assertIn("Connected", html)
         self.assertNotIn(settings.SECRET_KEY, html)
+        # Empty sidebar badges must not render literal "None"
+        self.assertNotIn("\n        None\n", html)
 
     def test_monitoring_config_admin_blocks_extra_add_and_delete(self):
         MonitoringConfiguration.get_solo()

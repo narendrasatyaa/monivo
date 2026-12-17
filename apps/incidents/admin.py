@@ -11,10 +11,10 @@ from unfold.contrib.filters.admin import RangeDateFilter
 from apps.incidents.models import Incident
 
 
-def open_incidents_badge(request: HttpRequest) -> str | None:
-    """Return active open incident count badge for Unfold sidebar."""
+def open_incidents_badge(request: HttpRequest) -> str:
+    """Return active open incident count badge for Unfold sidebar (empty when 0)."""
     count = Incident.objects.filter(status__in=[Incident.Status.OPEN, Incident.Status.ACKNOWLEDGED]).count()
-    return str(count) if count > 0 else None
+    return str(count) if count > 0 else ""
 
 
 @admin.register(Incident)
